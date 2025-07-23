@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>郑州大学3D模型展示</title>
+  <!-- 使用官方CDN确保版本正确 -->
+  <!-- 直接使用官方CDN的完整包 -->
+  <script src="https://cesium.com/downloads/cesiumjs/releases/1.115/Build/Cesium/Cesium.js"></script>
+  <link rel="stylesheet" href="https://cesium.com/downloads/cesiumjs/releases/1.115/Build/Cesium/Widgets/widgets.css">
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    #cesiumContainer,
+    #loadingOverlay {
+      width: 100%;
+      height: 100vh;
+      position: absolute;
+      top: 0;
+      left: 0;
+    }
+
+    #loadingOverlay {
+      background: rgba(0, 0, 0, 0.9);
+      color: white;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      z-index: 10000;
+      font-family: Arial, sans-serif;
+      text-align: center;
+      padding: 20px;
+    }
+
+    .status-box {
+      background: rgba(0, 0, 0, 0.7);
+      border-radius: 8px;
+      padding: 20px;
+      max-width: 600px;
+      margin: 10px;
+    }
+
+    .info-panel {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: rgba(255, 255, 255, 0.8);
+      padding: 10px;
+      border-radius: 5px;
+      z-index: 1000;
+      font-size: 14px;
+    }
+
+    h1 {
+      font-size: 28px;
+      margin-bottom: 20px;
+    }
+
+    h2 {
+      font-size: 22px;
+      margin: 15px 0;
+    }
+
+    p {
+      margin: 10px 0;
+      line-height: 1.5;
+    }
+
+    button {
+      background: #4CAF50;
+      color: white;
+      border: none;
+      padding: 12px 25px;
+      margin: 15px 5px;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 16px;
+      transition: background 0.3s;
+    }
+
+    button:hover {
+      background: #45a049;
+    }
+
+    .solution-list {
+      text-align: left;
+      margin: 15px auto;
+      max-width: 500px;
+    }
+
+    .solution-list li {
+      margin: 10px 0;
+      padding-left: 20px;
+      position: relative;
+    }
+
+    .solution-list li:before {
+      content: "•";
+      position: absolute;
+      left: 0;
+      color: #4CAF50;
+    }
+
+    #versionInfo {
+      position: absolute;
+      bottom: 10px;
+      right: 10px;
+      background: rgba(0, 0, 0, 0.5);
+      color: white;
+      padding: 5px 10px;
+      border-radius: 3px;
+      font-size: 12px;
+      z-index: 1000;
+    }
+
+    #errorDetails {
+      background: rgba(200, 0, 0, 0.3);
+      border-left: 4px solid #ff4444;
+      padding: 10px;
+      margin: 15px 0;
+      text-align: left;
+      max-width: 500px;
+    }
+
+    #cesiumContainer {
+      display: none;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="loadingOverlay">
+    <div class="status-box">
+      <h1>郑州大学3D可视化</h1>
+      <div id="statusMessage">正在加载Cesium库...</div>
+
+      <div id="versionInfo">Cesium版本: 检测中...</div>
+
+      <div id="errorDetails" style="display: none;">
+        <h2>错误信息</h2>
+        <div id="errorMessage"></div>
+      </div>
+
+      <div id="solutions" style="display: none; margin-top: 20px;">
+        <h2>解决方案</h2>
+        <ul class="solution-list">
+          <li><strong>强制刷新页面</strong> - 按 Ctrl+F5 (Windows) 或 Cmd+Shift+R (Mac)</li>
+          <li><strong>清除浏览器缓存</strong> - 在设置中清除最近缓存</li>
+          <li><strong>检查网络连接</strong> - 确保可以访问 cesium.com</li>
+          <li><strong>尝试其他浏览器</strong> - 推荐使用最新版 Chrome 或 Firefox</li>
+          <li><strong>验证访问令牌</strong> - 确保使用有效的Cesium ion令牌</li>
+        </ul>
+
+        <div style="margin-top: 20px;">
+          <button id="reloadButton">重新加载页面</button>
+          <button id="simplifyButton">使用简化版本</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="info-panel">
+    <h2>郑州大学主校区</h2>
+    <p>位置：河南省郑州市科学大道100号</p>
+    <p>经纬度：34.817°N, 113.533°E</p>
+  </div>
+
+  <div id="cesiumContainer"></div>
+
+  <script>
+    // ===== 全局变量 =====
+    const statusMessage = document.getElementById('statusMessage');
+    const loadingOverlay = document.getElementById('loadingOverlay');
+    const errorMessage = document.getElementById('errorMessage');
+    const errorDetails = document.getElementById('errorDetails');
+    const solutions = document.getElementById('solutions');
+    const reloadButton = document.getElementById('reloadButton');
+    const simplifyButton = document.getElementById('simplifyButton');
+    const versionInfo = document.getElementById('versionInfo');
+
+    // ===== 辅助函数 =====
+    function updateStatus(message) {
+      statusMessage.innerHTML = message;
+      console.log(`[Status] ${message}`);
+    }
+
+    function showError(message) {
+      errorMessage.innerHTML = message;
+      errorDetails.style.display = 'block';
+      solutions.style.display = 'block';
+      console.error(message);
+    }
+
+    function isWebGLSupported() {
+      try {
+        const canvas = document.createElement('canvas');
+        return !!(window.WebGLRenderingContext &&
+          (canvas.getContext('webgl') || canvas.getContext('experimental-webgl')));
+      } catch (e) {
+        return false;
+      }
+    }
+
+    // ===== 主初始化函数 =====
+    async function initCesium() {
+      try {
+        // 检查Cesium是否加载
+        if (!window.Cesium) {
+          throw new Error("Cesium库未加载成功！");
+        }
+
+        // 显示版本信息
+        const cesiumVersion = Cesium.VERSION || "未知";
+        versionInfo.textContent = `Cesium版本: ${cesiumVersion}`;
+        updateStatus(`检测到Cesium ${cesiumVersion} 已加载`);
+
+        // 检查关键函数是否存在
+        if (typeof Cesium.createWorldTerrain !== 'function') {
+          // 尝试替代方法
+          if (typeof Cesium.CesiumTerrainProvider !== 'undefined') {
+            updateStatus("使用替代地形创建方法...");
+            return initWithAlternativeTerrain();
+          }
+          throw new Error("Cesium.createWorldTerrain 函数缺失");
+        }
+
+        // 设置访问令牌（替换为你的实际令牌）
+        Cesium.Ion.defaultAccessToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJlZTY5Nzk0Yi1iOGVmLTQ5NDctYTA2NC02MTQ0YWY0NTk1ZTciLCJpZCI6Mjg3NDUxLCJpYXQiOjE3NTMxNjk5MzB9.K4Cb642OGdIGaSpzG0TsLXfEMnuhGkbE8Tg0NzkX00A';
+
+        // 创建Viewer
+        updateStatus("创建3D场景...");
+        const viewer = new Cesium.Viewer('cesiumContainer', {
+          terrainProvider: Cesium.createWorldTerrain(),
+          baseLayerPicker: true,
+          sceneModePicker: true,
+          shadows: true,
+          shouldAnimate: true
+        });
+
+        // 添加OSM建筑物
+        updateStatus("添加建筑物数据...");
+        viewer.scene.primitives.add(Cesium.createOsmBuildings());
+
+        // 设置郑州大学位置
+        updateStatus("定位到郑州大学...");
+        const zhengzhouUniPosition = Cesium.Cartesian3.fromDegrees(113.533, 34.817, 100);
+
+        // 添加管道模型
+        updateStatus("加载管道模型...");
+        const pipelineModel = viewer.entities.add({
+          name: '郑州大学管道模型',
+          position: zhengzhouUniPosition,
+          model: {
+            uri: Cesium.IonResource.fromAssetId(3357489),
+            scale: 15.0,
+            minimumPixelSize: 128
+          }
+        });
+
+        // 添加标记
+        viewer.entities.add({
+          position: zhengzhouUniPosition,
+          point: {
+            pixelSize: 10,
+            color: Cesium.Color.RED
+          },
+          label: {
+            text: "郑州大学主校区",
+            font: "14pt sans-serif",
+            fillColor: Cesium.Color.WHITE
+          }
+        });
+
+        // 设置相机
+        updateStatus("设置视角...");
+        viewer.camera.flyTo({
+          destination: Cesium.Cartesian3.fromDegrees(113.533, 34.817, 1000),
+          orientation: {
+            heading: Cesium.Math.toRadians(0),
+            pitch: Cesium.Math.toRadians(-45)
+          },
+          duration: 3
+        });
+
+        // 显示场景
+        document.getElementById('cesiumContainer').style.display = 'block';
+
+        // 隐藏加载界面
+        setTimeout(() => {
+          loadingOverlay.style.display = 'none';
+        }, 1000);
+
+      } catch (error) {
+        showError(`初始化失败: ${error.message}`);
+      }
+    }
+
+    // 替代地形初始化方法
+    async function initWithAlternativeTerrain() {
+      try {
+        updateStatus("使用替代方法创建地形...");
+
+        // 设置访问令牌
+        Cesium.Ion.defaultAccessToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJlZTY5Nzk0Yi1iOGVmLTQ5NDctYTA2NC02MTQ0YWY0NTk1ZTciLCJpZCI6Mjg3NDUxLCJpYXQiOjE3NTMxNjk5MzB9.K4Cb642OGdIGaSpzG0TsLXfEMnuhGkbE8Tg0NzkX00A';
+
+        // 创建Viewer
+        const viewer = new Cesium.Viewer('cesiumContainer', {
+          ionAccessToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJlZTY5Nzk0Yi1iOGVmLTQ5NDctYTA2NC02MTQ0YWY0NTk1ZTciLCJpZCI6Mjg3NDUxLCJpYXQiOjE3NTMxNjk5MzB9.K4Cb642OGdIGaSpzG0TsLXfEMnuhGkbE8Tg0NzkX00A',
+          baseLayerPicker: true,
+          sceneModePicker: true
+        });
+
+        // 创建地形提供器
+        const terrainProvider = new Cesium.CesiumTerrainProvider({
+          url: Cesium.IonResource.fromAssetId(1), // 官方地形固定ID
+          ionAccessToken: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJlZTY5Nzk0Yi1iOGVmLTQ5NDctYTA2NC02MTQ0YWY0NTk1ZTciLCJpZCI6Mjg3NDUxLCJpYXQiOjE3NTMxNjk5MzB9.K4Cb642OGdIGaSpzG0TsLXfEMnuhGkbE8Tg0NzkX00A' // 必换
+        });
+        viewer.terrainProvider = terrainProvider;
+
+
+
+        // 添加OSM建筑物
+        const osmBuildings = viewer.scene.primitives.add(
+          new Cesium.Cesium3DTileset({
+            url: Cesium.IonResource.fromAssetId(96188) // 官方OSM建筑物的固定Asset ID
+          })
+        );
+
+        // 定位到建筑物（可选）
+        osmBuildings.readyPromise.then(() => {
+          viewer.camera.flyToBoundingSphere(osmBuildings.boundingSphere, {
+            duration: 2 // 飞行时间2秒
+          });
+        });
+
+        // 设置郑州大学位置
+        const zhengzhouUniPosition = Cesium.Cartesian3.fromDegrees(113.533, 34.817, 100);
+
+        // 添加管道模型
+        const pipelineModel = viewer.entities.add({
+          position: zhengzhouUniPosition,
+          model: {
+            uri: Cesium.IonResource.fromAssetId(3357489),
+            scale: 15.0
+          }
+        });
+
+        // 设置相机
+        viewer.camera.flyTo({
+          destination: Cesium.Cartesian3.fromDegrees(113.533, 34.817, 1000),
+          orientation: {
+            heading: Cesium.Math.toRadians(0),
+            pitch: Cesium.Math.toRadians(-45)
+          }
+        });
+
+        // 显示场景
+        document.getElementById('cesiumContainer').style.display = 'block';
+        loadingOverlay.style.display = 'none';
+
+      } catch (error) {
+        showError(`替代方法失败: ${error.message}`);
+      }
+    }
+
+    // ===== 简化版本 =====
+    function loadSimplifiedVersion() {
+      // 清空当前内容
+      document.body.innerHTML = `
+        <div id="cesiumContainer" style="width:100%; height:100vh;"></div>
+        <div id="status" style="position:absolute; top:10px; left:10px; background:white; padding:10px;">
+          简化版加载中...
+        </div>
+      `;
+
+      // 加载简化版Cesium
+      const script = document.createElement('script');
+      script.src = 'https://cesium.com/downloads/cesiumjs/releases/1.107/Build/Cesium/Cesium.js';
+      script.onload = () => {
+        // 最小化功能实现
+        try {
+          Cesium.Ion.defaultAccessToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJlZTY5Nzk0Yi1iOGVmLTQ5NDctYTA2NC02MTQ0YWY0NTk1ZTciLCJpZCI6Mjg3NDUxLCJpYXQiOjE3NTMxNjk5MzB9.K4Cb642OGdIGaSpzG0TsLXfEMnuhGkbE8Tg0NzkX00A';
+
+          const viewer = new Cesium.Viewer('cesiumContainer', {
+            baseLayerPicker: false,
+            animation: false,
+            timeline: false
+          });
+
+          viewer.camera.flyTo({
+            destination: Cesium.Cartesian3.fromDegrees(113.533, 34.817, 2000)
+          });
+
+          viewer.entities.add({
+            position: Cesium.Cartesian3.fromDegrees(113.533, 34.817, 100),
+            point: { pixelSize: 10, color: Cesium.Color.RED },
+            label: { text: "郑州大学", font: "14pt sans-serif" }
+          });
+
+          document.getElementById('status').textContent = "简化版加载完成";
+        } catch (e) {
+          document.getElementById('status').textContent = `简化版错误: ${e.message}`;
+        }
+      };
+      script.onerror = () => {
+        document.getElementById('status').textContent = "无法加载Cesium库";
+      };
+
+      document.head.appendChild(script);
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = 'https://cesium.com/downloads/cesiumjs/releases/1.107/Build/Cesium/Widgets/widgets.css';
+      document.head.appendChild(link);
+    }
+
+    // ===== 初始化流程 =====
+    function startInitialization() {
+      // 检查WebGL支持
+      if (!isWebGLSupported()) {
+        showError("您的浏览器不支持WebGL！请升级浏览器或检查设置");
+        return;
+      }
+
+      // 检查Cesium是否已加载
+      if (window.Cesium) {
+        updateStatus("Cesium已加载，开始初始化...");
+        initCesium();
+      } else {
+        updateStatus("等待Cesium库加载...");
+
+        // 设置超时检查
+        const checkInterval = setInterval(() => {
+          if (window.Cesium) {
+            clearInterval(checkInterval);
+            initCesium();
+          }
+        }, 500);
+
+        // 超时处理
+        setTimeout(() => {
+          if (!window.Cesium) {
+            clearInterval(checkInterval);
+            showError("Cesium库加载超时！请尝试刷新页面");
+          }
+        }, 10000);
+      }
+    }
+
+    // ===== 事件监听 =====
+    reloadButton.addEventListener('click', () => {
+      location.reload(true); // 强制刷新
+    });
+
+    simplifyButton.addEventListener('click', loadSimplifiedVersion);
+
+    // ===== 启动应用 =====
+    document.addEventListener('DOMContentLoaded', startInitialization);
+  </script>
+</body>
+
+</html>
